@@ -23,41 +23,33 @@ def plot_wind_map(lats, lons, step, title, out_path):
 
     # Build non-overlapping arrow segments (stride = 2 * step)
     segments = []
-    speeds = []
     for i in range(0, len(lats) - step, 2 * step):
-        lon_start, lat_start = lons[i], lats[i]
-        lon_end, lat_end = lons[i + step], lats[i + step]
-        du = lon_end - lon_start
-        dv = lat_end - lat_start
-        speed = math.sqrt(du ** 2 + dv ** 2)
-        segments.append(((lon_start, lat_start), (lon_end, lat_end), speed))
-        speeds.append(speed)
+        du = lons[i + step] - lons[i]
+        dv = lats[i + step] - lats[i]
+        start, end = (lons[i], lats[i]), (lons[i + step], lats[i + step])
+        segments.append((start, end, math.sqrt(du ** 2 + dv ** 2)))
+    speeds = [speed for _, _, speed in segments]
 
     norm = mcolors.Normalize(vmin=min(speeds), vmax=max(speeds))
     cmap = plt.get_cmap("viridis")
 
     for start, end, speed in segments:
-        arrow = mpatches.FancyArrowPatch(
-            start,
-            end,
-            arrowstyle="->",
-            mutation_scale=18,
-            linewidth=2.5,
-            color=cmap(norm(speed)),
-        )
-        ax.add_patch(arrow)
+        ax.add_patch(mpatches.FancyArrowPatch(
+            start, end, arrowstyle="->", mutation_scale=18,
+            linewidth=2.5, color=cmap(norm(speed))))
 
-    # Fit limits tightly around the drawn arrows with Matplotlib's default 5% margin
+    # Fit limits around the drawn arrows (add_patch does not autoscale) with
+    # a 5% margin. The aspect makes 1 km look the same both ways: a degree
+    # of longitude is cos(latitude) as long as a degree of latitude.
+    # adjustable="box" shrinks the plot box to fit the track; "datalim"
+    # would instead pad the narrow longitude range with empty space.
     xs = [pt[0] for seg in segments for pt in seg[:2]]
     ys = [pt[1] for seg in segments for pt in seg[:2]]
-    lon_pad = (max(xs) - min(xs)) * 0.05 or 0.05
-    lat_pad = (max(ys) - min(ys)) * 0.05 or 0.05
-    ax.set_xlim(min(xs) - lon_pad, max(xs) + lon_pad)
-    ax.set_ylim(min(ys) - lat_pad, max(ys) + lat_pad)
     ax.update_datalim(list(zip(xs, ys)))
     ax.margins(0.05)
     ax.autoscale_view()
-    ax.set_aspect("equal", adjustable="datalim")
+    mean_lat = (min(ys) + max(ys)) / 2
+    ax.set_aspect(1 / math.cos(math.radians(mean_lat)), adjustable="box")
     ax.xaxis.set_major_formatter(mticker.ScalarFormatter(useOffset=False))
     ax.yaxis.set_major_formatter(mticker.ScalarFormatter(useOffset=False))
 
@@ -65,14 +57,11 @@ def plot_wind_map(lats, lons, step, title, out_path):
     # ax.xaxis.set_major_locator(mticker.MultipleLocator(0.25))
     # ax.yaxis.set_major_locator(mticker.MultipleLocator(0.25))
 
-    sm = cm.ScalarMappable(norm=norm, cmap=cmap)
-    sm.set_array([])
-    cbar = fig.colorbar(sm, ax=ax)
-    cbar.set_label("Step magnitude (deg) - proxy for wind speed")
+    fig.colorbar(cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax,
+                 label="Step magnitude (deg) - proxy for wind speed")
 
-    ax.set_xlabel("Longitude")
-    ax.set_ylabel("Latitude")
-    ax.set_title(f"{title} (step={step}, ~{len(segments)} arrows)")
+    ax.set(xlabel="Longitude", ylabel="Latitude",
+           title=f"{title} (step={step}, ~{len(segments)} arrows)")
     ax.grid(True, linestyle="--", alpha=0.5)
 
     plt.savefig(out_path, dpi=150, bbox_inches="tight")
